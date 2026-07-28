@@ -36,7 +36,7 @@ def main(argv=None):
 
   for path in (reference, candidate):
     try:
-      with open(path, encoding="utf-8") as lines:
+      with open(path, encoding="utf-8-sig") as lines:
         scans.append(scan_keys(lines))
     except OSError as error:
       print(f"envkeys: cannot read {path}: {error.strerror or error}", file=sys.stderr)

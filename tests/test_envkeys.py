@@ -49,6 +49,20 @@ class MainTests(unittest.TestCase):
     self.assertEqual(0, result)
     self.assertEqual("Key sets match.\n", output.getvalue())
 
+  def test_matching_files_accept_utf8_byte_order_mark(self):
+    with tempfile.TemporaryDirectory() as directory:
+      reference = Path(directory) / "reference.env"
+      candidate = Path(directory) / "candidate.env"
+      reference.write_bytes(b"\xef\xbb\xbfAPI_URL=opaque\n")
+      candidate.write_text("API_URL=opaque\n", encoding="utf-8")
+      output = io.StringIO()
+
+      with redirect_stdout(output):
+        result = main([str(reference), str(candidate)])
+
+    self.assertEqual(0, result)
+    self.assertEqual("Key sets match.\n", output.getvalue())
+
   def test_findings_report_keys_without_values(self):
     with tempfile.TemporaryDirectory() as directory:
       reference = Path(directory) / "reference.env"
