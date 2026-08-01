@@ -1,10 +1,15 @@
 import io
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from envkeys import main, scan_keys
+
+
+SCRIPT_PATH = Path(__file__).parents[1] / "envkeys.py"
 
 
 class ScanKeysTests(unittest.TestCase):
@@ -138,3 +143,70 @@ class MainTests(unittest.TestCase):
     self.assertEqual(2, result)
     self.assertIn("not valid UTF-8", errors.getvalue())
     self.assertNotIn("secret", errors.getvalue())
+
+
+class CommandContractTests(unittest.TestCase):
+  def run_envkeys(self, reference, candidate):
+    return subprocess.run(
+      [sys.executable, str(SCRIPT_PATH), str(reference), str(candidate)],
+      capture_output=True,
+      encoding="utf-8",
+      check=False,
+    )
+
+  def test_matching_files_preserve_success_output_and_privacy(self):
+    reference_value = "SUBPROCESS_REFERENCE_MATCH_VALUE"
+    candidate_value = "SUBPROCESS_CANDIDATE_MATCH_VALUE"
+
+    with tempfile.TemporaryDirectory() as directory:
+      reference = Path(directory) / "reference.env"
+      candidate = Path(directory) / "candidate.env"
+      reference.write_text(f"API_URL={reference_value}\n", encoding="utf-8")
+      candidate.write_text(f"API_URL={candidate_value}\n", encoding="utf-8")
+      result = self.run_envkeys(reference, candidate)
+
+    self.assertEqual(0, result.returncode)
+    self.assertEqual("Key sets match.\n", result.stdout)
+    self.assertEqual("", result.stderr)
+    for value in (reference_value, candidate_value):
+      self.assertNotIn(value, result.stdout)
+      self.assertNotIn(value, result.stderr)
+
+  def test_findings_preserve_key_path_output_and_privacy(self):
+    reference_value = "SUBPROCESS_REFERENCE_FINDING_VALUE"
+    candidate_value = "SUBPROCESS_CANDIDATE_FINDING_VALUE"
+
+    with tempfile.TemporaryDirectory() as directory:
+      reference = Path(directory) / "reference.env"
+      candidate = Path(directory) / "candidate.env"
+      reference.write_text(f"EXPECTED_KEY={reference_value}\n", encoding="utf-8")
+      candidate.write_text(f"UNEXPECTED_KEY={candidate_value}\n", encoding="utf-8")
+      result = self.run_envkeys(reference, candidate)
+
+    self.assertEqual(1, result.returncode)
+    self.assertIn(f"Missing from {candidate}:", result.stdout)
+    self.assertIn("  EXPECTED_KEY\n", result.stdout)
+    self.assertIn(f"Only in {candidate}:", result.stdout)
+    self.assertIn("  UNEXPECTED_KEY\n", result.stdout)
+    self.assertEqual("", result.stderr)
+    for value in (reference_value, candidate_value):
+      self.assertNotIn(value, result.stdout)
+      self.assertNotIn(value, result.stderr)
+
+  def test_invalid_utf8_fixture_preserves_read_error_and_privacy(self):
+    reference_value = "SUBPROCESS_REFERENCE_READ_ERROR_VALUE"
+    invalid_value = "SUBPROCESS_INVALID_READ_ERROR_VALUE"
+
+    with tempfile.TemporaryDirectory() as directory:
+      reference = Path(directory) / "reference.env"
+      candidate = Path(directory) / "invalid.env"
+      reference.write_text(f"API_URL={reference_value}\n", encoding="utf-8")
+      candidate.write_bytes(b"API_URL=\xff" + invalid_value.encode("ascii") + b"\n")
+      result = self.run_envkeys(reference, candidate)
+
+    self.assertEqual(2, result.returncode)
+    self.assertEqual("", result.stdout)
+    self.assertIn(f"envkeys: {candidate} is not valid UTF-8", result.stderr)
+    for value in (reference_value, invalid_value):
+      self.assertNotIn(value, result.stdout)
+      self.assertNotIn(value, result.stderr)
